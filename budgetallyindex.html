@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Budget Ally - Smart Income Allocation Tool</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@19/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@19/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <style>
+    :root {
+      --primary-blue: #0066cc;
+      --light-blue: #e6f2ff;
+      --dark-blue: #003d99;
+      --border-blue: #99ccff;
+    }
+    
+    .btn-primary {
+      background-color: var(--primary-blue);
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 0.375rem;
+      cursor: pointer;
+      transition: background-color 0.2s;
+      border: none;
+      font-size: 1rem;
+    }
+    
+    .btn-primary:hover {
+      background-color: var(--dark-blue);
+    }
+
+    .btn-secondary {
+      background-color: #f0f0f0;
+      color: #333;
+      padding: 0.5rem 1rem;
+      border-radius: 0.375rem;
+      cursor: pointer;
+      border: 1px solid #ddd;
+      transition: background-color 0.2s;
+      font-size: 1rem;
+    }
+
+    .btn-secondary:hover {
+      background-color: #e0e0e0;
+    }
+    
+    .card {
+      background: white;
+      border: 1px solid var(--border-blue);
+      border-radius: 0.5rem;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    
+    .input-field {
+      width: 100%;
+      padding: 0.5rem;
+      border: 1px solid var(--border-blue);
+      border-radius: 0.375rem;
+      margin-bottom: 0.5rem;
+      font-size: 1rem;
+      box-sizing: border-box;
+    }
+    
+    .header {
+      background: linear-gradient(135deg, var(--primary-blue) 0%, var(--dark-blue) 100%);
+      color: white;
+      padding: 2rem;
+      margin-bottom: 2rem;
+      border-radius: 0.5rem;
+    }
+    
+    .stat-card {
+      background: var(--light-blue);
+      border-left: 4px solid var(--primary-blue);
+      padding: 1rem;
+      margin-bottom: 1rem;
+      border-radius: 0.375rem;
+    }
+
+    .form-container {
+      max-width: 500px;
+      margin: 2rem auto;
+      padding: 2rem;
+      background: white;
+      border-radius: 0.5rem;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    .dashboard-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem;
+    }
+  </style>
+</head>
+<body class="bg-gray-50">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function App() {
+      const [currentUser, setCurrentUser] = useState(null);
+      const [isLoading, setIsLoading] = useState(true);
+      const [isSignup, setIsSignup] = useState(false);
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [name, setName] = useState('');
+      const [categories, setCategories] = useState([]);
+      const [incomeSources, setIncomeSources] = useState([]);
+      const [incomeLogs, setIncomeLogs] = useState([]);
+      const [monthlySummary, setMonthlySummary] = useState(null);
+      const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+      const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+      const [newCategory, setNewCategory] = useState({ name: '', percentage: 0 });
+      const [newSource, setNewSource] = useState('');
+      const [newLog, setNewLog] = useState({
+        source_id: '',
+        amount: 0,
+        tax_amount: 0,
+        tax_type: 'fixed',
+        superannuation_amount: 0,
+        superannuation_type: 'fixed',
+        log_date: new Date().toISOString().split('T')[0]
+      });
+
+      useEffect(() => {
+        const savedUser = localStorage.getItem('currentUser');
+        if (savedUser) {
+          try {
+            const user = JSON.parse(savedUser);
+            setCurrentUser(user);
+            loadUserData(user.id);
+          } catch (e) {
+            localStorage.removeItem('currentUser');
+          }
+        }
+        setIsLoading(false);
+      }, []);
+
+      const handleSignup = async (e) => {
+        e.preventDefault();
+        try {
+          const response = await axios.post('/api/auth/signup', { email, password, name });
+          localStorage.setItem('currentUser', JSON.stringify(response.data));
+          setCurrentUser(response.data);
+          loadUserData(response.data.id);
+          setEmail('');
+          setPassword('');
+          setName('');
+        } catch (error) {
+          alert('Signup failed: ' + (error.response?.data?.error || error.message));
+        }
+      };
+
+      const handleLogin = async (e) => {
+        e.preventDefault();
+        try {
+          const response = await axios.post('/api/auth/login', { email, password });
+          localStorage.setItem('currentUser', JSON.stringify(response.data));
+          setCurrentUser(response.data);
+          loadUserData(response.data.id);
+          setEmail('');
+          setPassword('');
+        } catch (error) {
+          alert('Login failed: ' + (error.response?.data?.error || error.message));
+        }
+      };
+
+      const handleLogout = () => {
+        localStorage.removeItem('currentUser');
+        setCurrentUser(null);
+        setEmail('');
+        setPassword('');
+        setCategories([]);
+        setIncomeSources([]);
+        setIncomeLogs([]);
+      };
+
+      const loadUserData = async (userId) => {
+        try {
+          const [categoriesRes, sourcesRes, logsRes] = await Promise.all([
+            axios.get(`/api/categories/${userId}`),
+            axios.get(`/api/income-sources/${userId}`),
+            axios.get(`/api/income-logs/${userId}`)
+          ]);
+          setCategories(categoriesRes.data);
+          setIncomeSources(sourcesRes.data);
+          setIncomeLogs(logsRes.data);
+          loadMonthlySummary(userId, selectedMonth, selectedYear);
+        } catch (error) {
+          console.error('Error loading user data:', error);
+        }
+      };
+
+      const loadMonthlySummary = async (userId, month, year) => {
+        try {
+          const response = await axios.get(
+            `/api/monthly-summary/${userId}/${month}/${year}`
+          );
+          setMonthlySummary(response.data);
+        } catch (error) {
+          console.error('Error loading summary:', error);
+        }
+      };
+
+      const handleAddCategory = async (e) => {
+        e.preventDefault();
+        if (!newCategory.name || newCategory.percentage <= 0) {
+          alert('Please enter a category name and percentage');
+          return;
+        }
+        try {
+          const response = await axios.post('/api/categories', {
+            user_id: currentUser.id,
+            name: newCategory.name,
+            percentage: parseFloat(newCategory.percentage)
+          });
+          setCategories([...categories, response.data]);
+          setNewCategory({ name: '', percentage: 0 });
+        } catch (error) {
+          alert('Failed to add category: ' + error.response?.data?.error);
+        }
+      };
+
+      const handleAddSource = async (e) => {
+        e.preventDefault();
+        if (!newSource) {
+          alert('Please enter a source name');
+          return;
+        }
+        try {
+          const response = await axios.post('/api/income-sources', {
+            user_id: currentUser.id,
+            name: newSource
+          });
+          setIncomeSources([...incomeSources, response.data]);
+          setNewSource('');
+        } catch (error) {
+          alert('Failed to add source: ' + error.response?.data?.error);
+        }
+      };
+
+      const handleLogIncome = async (e) => {
+        e.preventDefault();
+        if (!newLog.source_id || newLog.amount <= 0) {
+          alert('Please select a source and enter an amount');
+          return;
+        }
+        try {
+          const response = await axios.post('/api/income-logs', {
+            user_id: currentUser.id,
+            source_id: parseInt(newLog.source_id),
+            amount: parseFloat(newLog.amount),
+            tax_amount: parseFloat(newLog.tax_amount) || 0,
+            tax_type: newLog.tax_type,
+            superannuation_amount: parseFloat(newLog.superannuation_amount) || 0,
+            superannuation_type: newLog.superannuation_type,
+            log_date: newLog.log_date
+          });
+          setIncomeLogs([response.data, ...incomeLogs]);
+          loadMonthlySummary(currentUser.id, selectedMonth, selectedYear);
+          setNewLog({
+            source_id: '',
+            amount: 0,
+            tax_amount: 0,
+            tax_type: 'fixed',
+            superannuation_amount: 0,
+            superannuation_type: 'fixed',
+            log_date: new Date().toISOString().split('T')[0]
+          });
+        } catch (error) {
+          alert('Failed to log income: ' + error.response?.data?.error);
+        }
+      };
+
+      const handleDeleteCategory = async (id) => {
+        if (confirm('Delete this category?')) {
+          try {
+            await axios.delete(`/api/categories/${id}`);
+            setCategories(categories.filter(c => c.id !== id));
+          } catch (error) {
+            alert('Failed to delete category');
+          }
+        }
+      };
+
+      if (isLoading) {
+        return <div className="form-container"><p>Loading...</p></div>;
+      }
+
+      if (!currentUser) {
+        return (
+          <div className="form-container">
+            <div className="header" style={{ marginBottom: '2rem' }}>
+              <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>Budget Ally</h1>
+              <p>Smart Income Allocation Tool</p>
+            </div>
+
+            <form onSubmit={isSignup ? handleSignup : handleLogin}>
+              {isSignup && (
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Name</label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your name"
+                    required
+                  />
+                </div>
+              )}
+              
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Email</label>
+                <input
+                  type="email"
+                  className="input-field"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Password</label>
+                <input
+                  type="password"
+                  className="input-field"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                />
+              </div>
+
+              <button type="submit" className="btn-primary" style={{ width: '100%', marginBottom: '1rem' }}>
+                {isSignup ? 'Sign Up' : 'Log In'}
+              </button>
+            </form>
+
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                setIsSignup(!isSignup);
+                setEmail('');
+                setPassword('');
+                setName('');
+              }}
+              style={{ width: '100%' }}
+            >
+              {isSignup ? 'Already have an account? Log In' : 'Need an account? Sign Up'}
+            </button>
+          </div>
+        );
+      }
+
+      return (
+        <div className="dashboard-container">
+          <div className="header">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h1 style={{ fontSize: '2rem' }}>Budget Ally</h1>
+                <p>Welcome, {currentUser?.name || currentUser?.email}</p>
+              </div>
+              <button className="btn-secondary" onClick={handleLogout}>
+                Log Out
+              </button>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card">
+              <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--primary-blue)' }}>Budget Categories (up to 10)</h2>
+              <form onSubmit={handleAddCategory} style={{ marginBottom: '1rem' }}>
+                <input
+                  type="text"
+                  className="input-field"
+                  value={newCategory.name}
+                  onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
+                  placeholder="Category name"
+                />
+                <input
+                  type="number"
+                  className="input-field"
+                  value={newCategory.percentage}
+                  onChange={(e) => setNewCategory({ ...newCategory, percentage: e.target.value })}
+                  placeholder="Percentage (%)"
+                  step="0.1"
+                  min="0"
+                />
+                <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={categories.length >= 10}>
+                  Add Category {categories.length >= 10 ? '(Max 10)' : ''}
+                </button>
+              </form>
+
+              <div>
+                {categories.map(cat => (
+                  <div key={cat.id} style={{ 
+                    padding: '0.75rem', 
+                    backgroundColor: 'var(--light-blue)', 
+                    marginBottom: '0.5rem',
+                    borderRadius: '0.375rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}>
+                    <span><strong>{cat.name}</strong> - {cat.percentage}%</span>
+                    <button
+                      onClick={() => handleDeleteCategory(cat.id)}
+                      style={{
+                        background: '#ff4444',
+                        color: 'white',
+                        border: 'none',
+                        padding: '0.25rem 0.75rem',
+                        borderRadius: '0.25rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+                {categories.length === 0 && <p style={{ color: '#666' }}>No categories yet. Add one above!</p>}
+              </div>
+            </div>
+
+            <div className="card">
+              <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--primary-blue)' }}>Income Sources</h2>
+              <form onSubmit={handleAddSource} style={{ marginBottom: '1rem' }}>
+                <input
+                  type="text"
+                  className="input-field"
+                  value={newSource}
+                  onChange={(e) => setNewSource(e.target.value)}
+                  placeholder="Source name (e.g., Primary Job)"
+                />
+                <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+                  Add Source
+                </button>
+              </form>
+
+              <div>
+                {incomeSources.map(source => (
+                  <div key={source.id} style={{
+                    padding: '0.75rem',
+                    backgroundColor: 'var(--light-blue)',
+                    marginBottom: '0.5rem',
+                    borderRadius: '0.375rem'
+                  }}>
+                    {source.name}
+                  </div>
+                ))}
+                {incomeSources.length === 0 && <p style={{ color: '#666' }}>No sources yet. Add one above!</p>}
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--primary-blue)' }}>Log Income</h2>
+            <form onSubmit={handleLogIncome}>
+              <div className="grid-2">
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Income Source</label>
+                  <select
+                    className="input-field"
+                    value={newLog.source_id}
+                    onChange={(e) => setNewLog({ ...newLog, source_id: e.target.value })}
+                    required
+                  >
+                    <option value="">Select a source</option>
+                    {incomeSources.map(source => (
+                      <option key={source.id} value={source.id}>{source.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Amount</label>
+                  <input
+                    type="number"
+                    className="input-field"
+                    value={newLog.amount}
+                    onChange={(e) => setNewLog({ ...newLog, amount: e.target.value })}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Tax Amount</label>
+                  <input
+                    type="number"
+                    className="input-field"
+                    value={newLog.tax_amount}
+                    onChange={(e) => setNewLog({ ...newLog, tax_amount: e.target.value })}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Superannuation</label>
+                  <input
+                    type="number"
+                    className="input-field"
+                    value={newLog.superannuation_amount}
+                    onChange={(e) => setNewLog({ ...newLog, superannuation_amount: e.target.value })}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 'bold' }}>Date</label>
+                  <input
+                    type="date"
+                    className="input-field"
+                    value={newLog.log_date}
+                    onChange={(e) => setNewLog({ ...newLog, log_date: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="btn-primary" style={{ width: '100%', marginTop: '1rem' }}>
+                Log Income
+              </button>
+            </form>
+          </div>
+
+          {monthlySummary && (
+            <div className="card">
+              <h2 style={{ fontSize: '1.5rem', marginBottom: '1rem', color: 'var(--primary-blue)' }}>
+                Monthly Summary - {monthlySummary.month}/{monthlySummary.year}
+              </h2>
+
+              <div className="grid-2">
+                <div className="stat-card">
+                  <strong>Total Income</strong>
+                  <p style={{ fontSize: '1.5rem', color: 'var(--primary-blue)' }}>
+                    ${monthlySummary.totalIncome.toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="stat-card">
+                  <strong>Total Tax</strong>
+                  <p style={{ fontSize: '1.5rem', color: '#d9534f' }}>
+                    ${monthlySummary.totalTax.toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="stat-card">
+                  <strong>Superannuation</strong>
+                  <p style={{ fontSize: '1.5rem', color: '#5cb85c' }}>
+                    ${monthlySummary.totalSuperannuation.toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="stat-card">
+                  <strong>Net Income</strong>
+                  <p style={{ fontSize: '1.5rem', color: 'var(--primary-blue)' }}>
+                    ${monthlySummary.netIncome.toFixed(2)}
+                  </p>
+                </div>
+              </div>
+
+              <h3 style={{ marginTop: '1.5rem', marginBottom: '1rem', color: 'var(--primary-blue)' }}>Category Breakdown</h3>
+              <div>
+                {monthlySummary.categoryBreakdown.map(cat => (
+                  <div key={cat.id} style={{
+                    padding: '1rem',
+                    backgroundColor: 'var(--light-blue)',
+                    marginBottom: '0.5rem',
+                    borderRadius: '0.375rem',
+                    display: 'flex',
+                    justifyContent: 'space-between'
+                  }}>
+                    <span><strong>{cat.name}</strong> ({cat.percentage}%)</span>
+                    <span>${(cat.total || 0).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+</html>
